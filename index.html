@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>數字記憶對決</title>
+<meta name="claude:search" content="雙人對戰的記憶翻牌遊戲：數字洗牌後蓋在九宮格或 4×4 盤面，玩家輪流依序翻出 1 到最後一個數字，翻錯全部蓋回換人。支援本機雙人、對電腦 AI 三種難度與線上房號連線，深藍色卡牌介面，附翻牌動畫與音效。類似翻牌配對、記憶力訓練小遊戲。">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{--bg:#14172b;--panel:#1f2440;--p1:#4fc3f7;--p2:#ff8a65;--ok:#66bb6a;--bad:#ef5350;--txt:#eef;--mut:#9aa0c3}
+body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(circle at 50% 0,#2a2f5a,var(--bg));color:var(--txt);min-height:100vh;display:flex;justify-content:center}
+#app{width:100%;max-width:480px;padding:18px 16px 30px}
+.screen{display:none;flex-direction:column;gap:14px;animation:fade .3s}
+.screen.on{display:flex}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+h1{text-align:center;font-size:30px;letter-spacing:2px;margin:20px 0 4px}
+.sub{text-align:center;color:var(--mut);font-size:14px;margin-bottom:10px}
+button{font:inherit;border:none;border-radius:14px;padding:14px;font-size:17px;font-weight:700;cursor:pointer;color:#fff;background:#3b4380;transition:transform .1s}
+button:active{transform:scale(.96)}
+button.pri{background:linear-gradient(135deg,#6a5cff,#4fc3f7)}
+button.ghost{background:transparent;border:1px solid #444b7a;color:var(--mut);font-size:15px;padding:10px}
+.box{background:var(--panel);border-radius:16px;padding:14px}
+.label{font-size:14px;color:var(--mut);margin-bottom:8px}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;padding:10px 4px;font-size:15px;background:#2b3160}
+.seg button.sel{background:#6a5cff}
+input{font:inherit;font-size:28px;text-align:center;letter-spacing:10px;width:100%;padding:10px;border-radius:12px;border:none;background:#2b3160;color:#fff}
+.code{font-size:44px;text-align:center;letter-spacing:12px;font-weight:900;color:#ffd54f}
+.status{text-align:center;color:var(--mut);font-size:14px;min-height:20px}
+/* game */
+.top{display:flex;justify-content:space-between;align-items:center}
+.icon{background:#2b3160;padding:8px 12px;font-size:16px;border-radius:10px}
+.players{display:flex;gap:10px}
+.pl{flex:1;background:var(--panel);border-radius:14px;padding:10px;text-align:center;border:3px solid transparent;transition:.3s;opacity:.55}
+.pl.act{opacity:1;transform:scale(1.03)}
+.pl.p0.act{border-color:var(--p1);box-shadow:0 0 18px #4fc3f766}
+.pl.p1.act{border-color:var(--p2);box-shadow:0 0 18px #ff8a6566}
+.pl .n{font-weight:700;font-size:16px}
+.pl .s{font-size:26px;font-weight:900}
+.pl.p0 .s{color:var(--p1)}.pl.p1 .s{color:var(--p2)}
+.pl .st{font-size:12px;color:var(--mut)}
+.hint{text-align:center;font-size:18px}
+.hint b{font-size:30px;color:#ffd54f;margin-left:6px}
+.bar{height:8px;background:#2b3160;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#66bb6a,#ffd54f);transition:width .3s}
+.grid{display:grid;gap:10px;width:100%;aspect-ratio:1;margin:4px auto}
+.card{perspective:600px;cursor:pointer}
+.inner{position:relative;width:100%;height:100%;transition:transform .4s;transform-style:preserve-3d}
+.card.up .inner{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;border-radius:14px;display:flex;align-items:center;justify-content:center;backface-visibility:hidden;-webkit-backface-visibility:hidden;font-weight:900}
+.back{background:linear-gradient(135deg,#3d3f8f,#5a3e9e);box-shadow:inset 0 0 0 3px #ffffff22}
+.back::after{content:"?";font-size:34px;color:#ffffff33}
+.front{transform:rotateY(180deg);background:#fff;color:#22264a;font-size:44px}
+.grid.g4 .front{font-size:32px}
+.card.ok .front{background:#c8f7c5;color:#1b5e20}
+.card.bad .front{background:#ffcdd2;color:#b71c1c;animation:shake .4s}
+@keyframes shake{25%{transform:rotateY(180deg) translateX(-6px)}75%{transform:rotateY(180deg) translateX(6px)}}
+.toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.8);background:#000c;padding:16px 26px;border-radius:16px;font-size:22px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;z-index:20}
+.toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.ov{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;z-index:10;padding:20px}
+.ov.on{display:flex}
+.ov .box{width:100%;max-width:360px;text-align:center;display:flex;flex-direction:column;gap:12px;padding:24px}
+.ov h2{font-size:26px}
+.rules{font-size:14px;line-height:1.7;color:#ccd}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- 主選單 -->
+<div class="screen on" id="s-menu">
+  <h1>🧠 數字記憶對決</h1>
+  <div class="sub">記住位置，依序翻出 1 → 最後一個數字</div>
+  <button class="pri" onclick="pickMode('local')">👥 本機雙人</button>
+  <button class="pri" onclick="pickMode('ai')">🤖 對電腦</button>
+  <button class="pri" onclick="pickMode('online')">🌐 線上連線</button>
+  <button class="ghost" onclick="show('s-rules')">遊戲規則</button>
+</div>
+
+<!-- 規則 -->
+<div class="screen" id="s-rules">
+  <h1>遊戲規則</h1>
+  <div class="box rules">
+  1. 數字洗牌後全部蓋住。<br>
+  2. 輪到的玩家從 <b>1</b> 開始翻，翻對就繼續翻下一個數字。<br>
+  3. 翻錯：全部蓋回，換對手。<br>
+  4. 牌的位置整局不變，對手翻過的位置你也可以記！<br>
+  5. 在同一回合內連續翻完全部數字的人贏得這一局。<br>
+  6. 每局重新洗牌，上局輸家先手。
+  </div>
+  <button onclick="show('s-menu')">返回</button>
+</div>
+
+<!-- 設定 -->
+<div class="screen" id="s-setup">
+  <h1 id="setupTitle">設定</h1>
+  <div class="box"><div class="label">盤面</div>
+    <div class="seg" data-k="size"><button data-v="3" class="sel">3×3（1–9）</button><button data-v="4">4×4（1–16）</button></div></div>
+  <div class="box"><div class="label">局數</div>
+    <div class="seg" data-k="bestOf"><button data-v="1">一局</button><button data-v="3" class="sel">三戰兩勝</button><button data-v="5">五戰三勝</button></div></div>
+  <div class="box" id="aiBox"><div class="label">電腦難度</div>
+    <div class="seg" data-k="ai"><button data-v="0.4">簡單</button><button data-v="0.7" class="sel">普通</button><button data-v="0.95">困難</button></div></div>
+  <div id="onlineBtns" style="display:flex;flex-direction:column;gap:10px">
+    <button class="pri" onclick="hostRoom()">建立房間</button>
+    <button onclick="show('s-join')">輸入房號加入</button>
+  </div>
+  <button class="pri" id="startBtn" onclick="startMatch()">開始對戰</button>
+  <button class="ghost" onclick="show('s-menu')">返回</button>
+</div>
+
+<!-- 建房等待 -->
+<div class="screen" id="s-host">
+  <h1>等待對手加入</h1>
+  <div class="box"><div class="label" style="text-align:center">把房號告訴對手</div><div class="code" id="hostCode">----</div></div>
+  <div class="status" id="hostStatus">建立中…</div>
+  <button class="ghost" onclick="leaveOnline()">取消</button>
+</div>
+
+<!-- 加入 -->
+<div class="screen" id="s-join">
+  <h1>加入房間</h1>
+  <input id="joinCode" maxlength="4" inputmode="numeric" placeholder="0000">
+  <button class="pri" onclick="joinRoom()">加入</button>
+  <div class="status" id="joinStatus"></div>
+  <button class="ghost" onclick="leaveOnline()">返回</button>
+</div>
+
+<!-- 對戰 -->
+<div class="screen" id="s-game">
+  <div class="top">
+    <button class="icon" onclick="quitGame()">✕ 離開</button>
+    <span id="roundInfo" style="color:var(--mut);font-size:14px"></span>
+    <button class="icon" id="sndBtn" onclick="toggleSound()">🔊</button>
+  </div>
+  <div class="players">
+    <div class="pl p0" id="pl0"><div class="n" id="nm0">玩家1</div><div class="s" id="sc0">0</div><div class="st" id="bs0">最長連對 0</div></div>
+    <div class="pl p1" id="pl1"><div class="n" id="nm1">玩家2</div><div class="s" id="sc1">0</div><div class="st" id="bs1">最長連對 0</div></div>
+  </div>
+  <div class="hint" id="hint">下一個要翻：<b id="nextN">1</b></div>
+  <div class="bar"><i id="bar"></i></div>
+  <div class="grid" id="grid"></div>
+</div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="ov" id="ov"><div class="box">
+  <h2 id="ovTitle"></h2><div id="ovText" style="color:var(--mut)"></div>
+  <button class="pri" id="ovBtn"></button>
+  <button class="ghost" id="ovBtn2">回主選單</button>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const S={mode:'local',size:3,bestOf:3,ai:0.7};
+let G=null;              // 對局狀態
+let peer=null,conn=null,isHost=false;
+let soundOn=true,actx=null;
+
+/* ---------- 畫面 ---------- */
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
+function toast(t,ms=1000){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),ms)}
+document.querySelectorAll('.seg').forEach(seg=>seg.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  seg.querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));
+  S[seg.dataset.k]=parseFloat(b.dataset.v);
+}));
+function pickMode(m){
+  S.mode=m;
+  $('setupTitle').textContent={local:'本機雙人',ai:'對電腦',online:'線上連線'}[m];
+  $('aiBox').style.display=m==='ai'?'':'none';
+  $('onlineBtns').style.display=m==='online'?'flex':'none';
+  $('startBtn').style.display=m==='online'?'none':'';
+  show('s-setup');
+}
+
+/* ---------- 音效 ---------- */
+function tone(f,d=.12,type='sine',delay=0,vol=.2){
+  if(!soundOn)return;
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+  const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime+delay;
+  o.type=type;o.frequency.setValueAtTime(f,t);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(actx.destination);o.start(t);o.stop(t+d+.02);}catch(e){}
+}
+const sfx={
+  flip:()=>tone(500,.06,'triangle',0,.12),
+  ok:n=>tone(440*Math.pow(2,Math.min(n,16)/12),.15,'sine'),
+  bad:()=>{tone(180,.25,'sawtooth',0,.15);tone(140,.3,'sawtooth',.12,.15)},
+  win:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.25,'triangle',i*.13,.2))
+};
+function toggleSound(){soundOn=!soundOn;$('sndBtn').textContent=soundOn?'🔊':'🔇'}
+
+/* ---------- 對局 ---------- */
+function shuffle(n){const a=[...Array(n)].map((_,i)=>i+1);for(let i=n-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
+function names(){
+  if(S.mode==='ai')return['你','電腦'];
+  if(S.mode==='online')return isHost?['你','對手']:['對手','你'];
+  return['玩家1','玩家2'];
+}
+function startMatch(){
+  G={scores:[0,0],best:[0,0],round:0,starter:Math.random()<.5?0:1,need:Math.ceil(S.bestOf/2),N:S.size*S.size};
+  const nm=names();$('nm0').textContent=nm[0];$('nm1').textContent=nm[1];
+  show('s-game');
+  if(S.mode==='online'&&!isHost)return; // 客端等房主送局資料
+  startRound();
+}
+function startRound(board,starter){
+  if(board===undefined){board=shuffle(G.N);starter=G.starter}
+  G.round++;G.board=board;G.cur=starter;G.next=1;G.revealed=new Set();G.lock=false;G.streak=0;G.mem=new Map();
+  if(S.mode==='online'&&isHost)send({t:'round',board,starter,round:G.round,scores:G.scores});
+  $('ov').classList.remove('on');
+  buildGrid();updateUI();
+  toast(`第 ${G.round} 局・${names()[G.cur]} 先手`,1300);
+  if(isAITurn())setTimeout(aiStep,1500);
+}
+function buildGrid(){
+  const g=$('grid');g.innerHTML='';g.className='grid'+(S.size===4?' g4':'');
+  g.style.gridTemplateColumns=`repeat(${S.size},1fr)`;
+  G.board.forEach((n,i)=>{
+    const c=document.createElement('div');c.className='card';c.id='c'+i;
+    c.innerHTML=`<div class="inner"><div class="face back"></div><div class="face front">${n}</div></div>`;
+    c.onclick=()=>clickCard(i);g.appendChild(c);
+  });
+}
+function updateUI(){
+  [0,1].forEach(p=>{$('pl'+p).classList.toggle('act',G.cur===p);$('sc'+p).textContent=G.scores[p];$('bs'+p).textContent='最長連對 '+G.best[p]});
+  $('nextN').textContent=Math.min(G.next,G.N);
+  $('bar').style.width=((G.next-1)/G.N*100)+'%';
+  $('roundInfo').textContent=`第 ${G.round} 局・${S.bestOf===1?'一局決勝':S.bestOf+' 戰 '+G.need+' 勝'}`;
+}
+function myTurn(){
+  if(S.mode==='local')return true;
+  if(S.mode==='ai')return G.cur===0;
+  return G.cur===(isHost?0:1);
+}
+function isAITurn(){return S.mode==='ai'&&G.cur===1}
+function clickCard(i){
+  if(!G||G.lock||G.revealed.has(i)||!myTurn())return;
+  if(S.mode==='online'){
+    if(isHost){processFlip(i);send({t:'flip',pos:i})}
+    else send({t:'flip',pos:i}); // 等房主確認後同步
+    return;
+  }
+  processFlip(i);
+}
+function processFlip(i){
+  if(G.lock||G.revealed.has(i))return;
+  const n=G.board[i],c=$('c'+i);
+  G.revealed.add(i);c.classList.add('up');sfx.flip();
+  if(S.mode==='ai'&&Math.random()<S.ai)G.mem.set(i,n); // 電腦看到並可能記住
+  if(n===G.next){
+    c.classList.add('ok');G.streak++;G.best[G.cur]=Math.max(G.best[G.cur],G.streak);
+    setTimeout(()=>sfx.ok(n),120);
+    G.next++;updateUI();
+    if(G.next>G.N){roundWin();return}
+    if(isAITurn())setTimeout(aiStep,700);
+  }else{
+    c.classList.add('bad');setTimeout(sfx.bad,120);G.lock=true;
+    setTimeout(()=>{
+      G.revealed.forEach(p=>$('c'+p).classList.remove('up','ok','bad'));
+      G.revealed.clear();G.next=1;G.streak=0;G.cur=1-G.cur;G.lock=false;updateUI();
+      toast('輪到 '+names()[G.cur],800);
+      if(isAITurn())setTimeout(aiStep,1100);
+    },1200);
+  }
+}
+function aiStep(){
+  if(!G||G.lock||!isAITurn())return;
+  const all=[...Array(G.N).keys()].filter(i=>!G.revealed.has(i));
+  let pick=all.find(i=>G.mem.get(i)===G.next);
+  if(pick===undefined){
+    const unknown=all.filter(i=>!G.mem.has(i));
+    const pool=unknown.length?unknown:all;
+    pick=pool[Math.random()*pool.length|0];
+  }
+  processFlip(pick);
+}
+function roundWin(){
+  G.lock=true;const w=G.cur;G.scores[w]++;G.starter=1-w;updateUI();sfx.win();
+  const over=G.scores[w]>=G.need,nm=names()[w];
+  setTimeout(()=>{
+    $('ovTitle').textContent=over?`🏆 ${nm} 獲勝！`:`🎉 ${nm} 贏得第 ${G.round} 局`;
+    $('ovText').textContent=`比分 ${G.scores[0]} : ${G.scores[1]}`;
+    const b=$('ovBtn'),canGo=S.mode!=='online'||isHost;
+    b.style.display=canGo?'':'none';
+    if(!canGo)$('ovText').textContent+='　等待房主繼續…';
+    b.textContent=over?'再來一場':'下一局';
+    b.onclick=()=>{if(over){if(S.mode==='online')send({t:'rematch'});startMatch()}else startRound()};
+    $('ovBtn2').onclick=quitGame;
+    $('ov').classList.add('on');
+  },900);
+}
+function quitGame(){$('ov').classList.remove('on');G=null;leaveOnline();show('s-menu')}
+
+/* ---------- 線上連線（PeerJS） ---------- */
+const PREFIX='jz-memduel-';
+function send(m){if(conn&&conn.open)conn.send(m)}
+function leaveOnline(){try{conn&&conn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}conn=peer=null;
+  if(document.querySelector('#s-host.on,#s-join.on'))show('s-menu')}
+function hostRoom(){
+  if(typeof Peer==='undefined'){alert('連線元件載入失敗，請確認網路');return}
+  isHost=true;const code=String(Math.random()*9000+1000|0);
+  $('hostCode').textContent=code;$('hostStatus').textContent='建立中…';show('s-host');
+  peer=new Peer(PREFIX+code);
+  peer.on('open',()=>$('hostStatus').textContent='房間已建立，等待對手…');
+  peer.on('error',e=>{$('hostStatus').textContent='錯誤：'+e.type+'，請重試';if(e.type==='unavailable-id')setTimeout(()=>{leaveOnline();hostRoom()},300)});
+  peer.on('connection',c=>{
+    if(conn){c.close();return}
+    conn=c;bindConn();
+    c.on('open',()=>{send({t:'start',size:S.size,bestOf:S.bestOf});startMatch()});
+  });
+}
+function joinRoom(){
+  if(typeof Peer==='undefined'){alert('連線元件載入失敗，請確認網路');return}
+  const code=$('joinCode').value.trim();if(!/^\d{4}$/.test(code)){$('joinStatus').textContent='請輸入 4 位數房號';return}
+  isHost=false;$('joinStatus').textContent='連線中…';
+  peer=new Peer();
+  peer.on('open',()=>{conn=peer.connect(PREFIX+code,{reliable:true});bindConn();
+    conn.on('open',()=>$('joinStatus').textContent='已連線，等待房主開始…')});
+  peer.on('error',e=>$('joinStatus').textContent=e.type==='peer-unavailable'?'找不到這個房號':'錯誤：'+e.type);
+}
+function bindConn(){
+  conn.on('data',m=>{
+    if(m.t==='start'){S.size=m.size;S.bestOf=m.bestOf;S.mode='online';startMatch()}
+    else if(m.t==='round'){G.round=m.round-1;G.scores=m.scores;startRound(m.board,m.starter)}
+    else if(m.t==='rematch'){startMatch()}
+    else if(m.t==='flip'){
+      if(isHost){if(G&&G.cur===1&&!G.lock&&!G.revealed.has(m.pos)){processFlip(m.pos);send({t:'flip',pos:m.pos})}}
+      else if(G)processFlip(m.pos);
+    }
+  });
+  conn.on('close',()=>{if(G){toast('對手已離線',2000);setTimeout(quitGame,2000)}});
+}
+</script>
+</body>
+</html>
