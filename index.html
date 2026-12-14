@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>數字記憶對決</title>
-<meta name="claude:search" content="雙人對戰的記憶翻牌遊戲：數字洗牌後蓋在九宮格或 4×4 盤面，玩家輪流依序翻出 1 到最後一個數字，翻錯全部蓋回換人。支援本機雙人、對電腦 AI 三種難度與線上房號連線，深藍色卡牌介面，附翻牌動畫與音效。類似翻牌配對、記憶力訓練小遊戲。">
+<meta name="claude:search" content="雙人對戰的記憶翻牌遊戲：數字洗牌後蓋在九宮格或 4×4 盤面，玩家輪流依序翻出 1 到最後一個數字，翻錯全部蓋回換人。支援本機雙人、對電腦 AI 三種難度、線上房號連線，以及單人計時挑戰與無限關卡模式，深藍色卡牌介面，附翻牌動畫與音效。類似翻牌配對、記憶力訓練小遊戲。">
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -52,7 +52,11 @@ input{font:inherit;font-size:28px;text-align:center;letter-spacing:10px;width:10
 .back{background:linear-gradient(135deg,#3d3f8f,#5a3e9e);box-shadow:inset 0 0 0 3px #ffffff22}
 .back::after{content:"?";font-size:34px;color:#ffffff33}
 .front{transform:rotateY(180deg);background:#fff;color:#22264a;font-size:44px}
-.grid.g4 .front{font-size:32px}
+.grid.g4 .front{font-size:32px}.grid.g5 .front{font-size:24px}.grid.g7 .front{font-size:17px}.grid.g7{gap:5px}.grid.g5 .face{border-radius:9px}
+.solo{display:none;justify-content:space-around;background:var(--panel);border-radius:14px;padding:10px;text-align:center}
+.solo div{font-size:12px;color:var(--mut)}.solo b{display:block;font-size:22px;color:#fff}
+#s-game.solomode .solo{display:flex}#s-game.solomode .players{display:none}
+.best{font-size:14px;color:var(--mut);line-height:1.8;text-align:center}
 .card.ok .front{background:#c8f7c5;color:#1b5e20}
 .card.bad .front{background:#ffcdd2;color:#b71c1c;animation:shake .4s}
 @keyframes shake{25%{transform:rotateY(180deg) translateX(-6px)}75%{transform:rotateY(180deg) translateX(6px)}}
@@ -75,6 +79,7 @@ input{font:inherit;font-size:28px;text-align:center;letter-spacing:10px;width:10
   <button class="pri" onclick="pickMode('local')">👥 本機雙人</button>
   <button class="pri" onclick="pickMode('ai')">🤖 對電腦</button>
   <button class="pri" onclick="pickMode('online')">🌐 線上連線</button>
+  <button class="pri" onclick="openSolo()">🎯 單人模式</button>
   <button class="ghost" onclick="show('s-rules')">遊戲規則</button>
 </div>
 
@@ -109,6 +114,17 @@ input{font:inherit;font-size:28px;text-align:center;letter-spacing:10px;width:10
   <button class="ghost" onclick="show('s-menu')">返回</button>
 </div>
 
+<!-- 單人設定 -->
+<div class="screen" id="s-solo">
+  <h1>單人模式</h1>
+  <div class="box"><div class="label">開局亮牌（先看位置再蓋牌）</div>
+    <div class="seg" data-k="preview"><button data-v="1" class="sel">開</button><button data-v="0">關</button></div></div>
+  <button class="pri" onclick="startSolo('challenge')">⏱ 挑戰模式<br><span style="font-size:13px;font-weight:400">3×3 → 4×4 → 5×5・計時・每關 3 條命</span></button>
+  <button class="pri" onclick="startSolo('endless')">♾ 無限模式<br><span style="font-size:13px;font-weight:400">每過一關盤面變大・不計時不扣命</span></button>
+  <div class="box best" id="bestBox"></div>
+  <button class="ghost" onclick="show('s-menu')">返回</button>
+</div>
+
 <!-- 建房等待 -->
 <div class="screen" id="s-host">
   <h1>等待對手加入</h1>
@@ -137,6 +153,12 @@ input{font:inherit;font-size:28px;text-align:center;letter-spacing:10px;width:10
     <div class="pl p0" id="pl0"><div class="n" id="nm0">玩家1</div><div class="s" id="sc0">0</div><div class="st" id="bs0">最長連對 0</div></div>
     <div class="pl p1" id="pl1"><div class="n" id="nm1">玩家2</div><div class="s" id="sc1">0</div><div class="st" id="bs1">最長連對 0</div></div>
   </div>
+  <div class="solo" id="soloBar">
+    <div>關卡<b id="soLv">1</b></div>
+    <div id="soTimeBox">時間<b id="soTime">0.0</b></div>
+    <div id="soWrongBox">翻錯<b id="soWrong">0</b></div>
+    <div id="soLifeBox">生命<b id="soLife">❤❤❤</b></div>
+  </div>
   <div class="hint" id="hint">下一個要翻：<b id="nextN">1</b></div>
   <div class="bar"><i id="bar"></i></div>
   <div class="grid" id="grid"></div>
@@ -153,7 +175,7 @@ input{font:inherit;font-size:28px;text-align:center;letter-spacing:10px;width:10
 
 <script>
 const $=id=>document.getElementById(id);
-const S={mode:'local',size:3,bestOf:3,ai:0.7};
+const S={mode:'local',size:3,bestOf:3,ai:0.7,preview:1};
 let G=null;              // 對局狀態
 let peer=null,conn=null,isHost=false;
 let soundOn=true,actx=null;
@@ -167,7 +189,7 @@ document.querySelectorAll('.seg').forEach(seg=>seg.addEventListener('click',e=>{
   S[seg.dataset.k]=parseFloat(b.dataset.v);
 }));
 function pickMode(m){
-  S.mode=m;
+  S.mode=m;document.querySelectorAll('#s-setup .seg').forEach(sg=>{const b=sg.querySelector('.sel');if(b)S[sg.dataset.k]=parseFloat(b.dataset.v)});
   $('setupTitle').textContent={local:'本機雙人',ai:'對電腦',online:'線上連線'}[m];
   $('aiBox').style.display=m==='ai'?'':'none';
   $('onlineBtns').style.display=m==='online'?'flex':'none';
@@ -199,6 +221,7 @@ function names(){
   return['玩家1','玩家2'];
 }
 function startMatch(){
+  $('s-game').classList.remove('solomode');
   G={scores:[0,0],best:[0,0],round:0,starter:Math.random()<.5?0:1,need:Math.ceil(S.bestOf/2),N:S.size*S.size};
   const nm=names();$('nm0').textContent=nm[0];$('nm1').textContent=nm[1];
   show('s-game');
@@ -210,12 +233,12 @@ function startRound(board,starter){
   G.round++;G.board=board;G.cur=starter;G.next=1;G.revealed=new Set();G.lock=false;G.streak=0;G.mem=new Map();
   if(S.mode==='online'&&isHost)send({t:'round',board,starter,round:G.round,scores:G.scores});
   $('ov').classList.remove('on');
-  buildGrid();updateUI();
+  $('hint').innerHTML='下一個要翻：<b id="nextN">1</b>';buildGrid();updateUI();
   toast(`第 ${G.round} 局・${names()[G.cur]} 先手`,1300);
   if(isAITurn())setTimeout(aiStep,1500);
 }
 function buildGrid(){
-  const g=$('grid');g.innerHTML='';g.className='grid'+(S.size===4?' g4':'');
+  const g=$('grid');g.innerHTML='';g.className='grid'+(S.size===4?' g4':S.size>=7?' g5 g7':S.size>=5?' g5':'');
   g.style.gridTemplateColumns=`repeat(${S.size},1fr)`;
   G.board.forEach((n,i)=>{
     const c=document.createElement('div');c.className='card';c.id='c'+i;
@@ -236,6 +259,7 @@ function myTurn(){
 }
 function isAITurn(){return S.mode==='ai'&&G.cur===1}
 function clickCard(i){
+  if(G&&G.solo){soloFlip(i);return}
   if(!G||G.lock||G.revealed.has(i)||!myTurn())return;
   if(S.mode==='online'){
     if(isHost){processFlip(i);send({t:'flip',pos:i})}
@@ -291,7 +315,100 @@ function roundWin(){
     $('ov').classList.add('on');
   },900);
 }
-function quitGame(){$('ov').classList.remove('on');G=null;leaveOnline();show('s-menu')}
+function quitGame(){$('ov').classList.remove('on');if(G&&G.timer)clearInterval(G.timer);if(G&&G.pv)clearTimeout(G.pv);G=null;$('s-game').classList.remove('solomode');leaveOnline();show('s-menu')}
+
+/* ---------- 單人模式 ---------- */
+const BKEY='memduel-best';
+function loadBest(){try{return JSON.parse(localStorage.getItem(BKEY))||{}}catch(e){return{}}}
+function saveBest(b){try{localStorage.setItem(BKEY,JSON.stringify(b))}catch(e){}}
+function fmt(ms){return (ms/1000).toFixed(1)}
+function openSolo(){
+  const b=loadBest();
+  $('bestBox').innerHTML='🏆 最佳紀錄<br>挑戰最快通關：'+(b.time?fmt(b.time)+' 秒':'—')+
+    '<br>挑戰最少翻錯：'+(b.wrong!==undefined?b.wrong+' 次':'—')+'<br>無限最高關卡：'+(b.endless?'第 '+b.endless+' 關':'—');
+  show('s-solo');
+}
+function startSolo(sub){
+  S.mode='solo';
+  G={solo:true,sub,level:1,wrong:0,elapsed:0,timer:null};
+  $('s-game').classList.add('solomode');
+  const ch=sub==='challenge';
+  $('soTimeBox').style.display=$('soWrongBox').style.display=$('soLifeBox').style.display=ch?'':'none';
+  show('s-game');soloLevel();
+}
+function soloLevel(){
+  $('ov').classList.remove('on');
+  const size=G.sub==='challenge'?[3,4,5][G.level-1]:Math.min(2+G.level,8);
+  S.size=size;G.N=size*size;G.board=shuffle(G.N);G.next=1;G.revealed=new Set();G.seen=new Set();G.lives=3;G.lock=false;
+  buildGrid();soloUI();
+  $('roundInfo').textContent=(G.sub==='challenge'?'挑戰模式':'無限模式')+`・${size}×${size}`;
+  if(S.preview){
+    G.lock=true;let sec=3+2*(size-3);
+    document.querySelectorAll('.card').forEach(c=>c.classList.add('up'));
+    G.board.forEach((_,i)=>G.seen.add(i));
+    const tick=()=>{
+      if(!G||!G.solo)return;
+      if(sec<=0){document.querySelectorAll('.card').forEach(c=>c.classList.remove('up'));$('hint').innerHTML='下一個要翻：<b id="nextN">1</b>';G.lock=false;startTimer();return}
+      $('hint').innerHTML='記住位置！<b>'+sec+'</b>';sec--;G.pv=setTimeout(tick,1000);
+    };tick();
+  }else{$('hint').innerHTML='下一個要翻：<b id="nextN">1</b>';startTimer();}
+}
+function startTimer(){
+  if(G.sub!=='challenge')return;
+  G.t0=performance.now();clearInterval(G.timer);
+  G.timer=setInterval(()=>{if(G&&G.t0)$('soTime').textContent=fmt(G.elapsed+performance.now()-G.t0)},100);
+}
+function stopTimer(){if(G.t0){G.elapsed+=performance.now()-G.t0;G.t0=null}clearInterval(G.timer);$('soTime').textContent=fmt(G.elapsed)}
+function soloUI(){
+  $('soLv').textContent=G.level;$('soWrong').textContent=G.wrong;
+  $('soLife').textContent='❤'.repeat(Math.max(G.lives,0))+'🤍'.repeat(3-Math.max(G.lives,0));
+  const n=$('nextN');if(n)n.textContent=Math.min(G.next,G.N);
+  $('bar').style.width=((G.next-1)/G.N*100)+'%';
+}
+function soloFlip(i){
+  if(G.lock||G.revealed.has(i))return;
+  const n=G.board[i],c=$('c'+i);
+  let knew=false;G.seen.forEach(p=>{if(G.board[p]===G.next)knew=true});
+  G.seen.add(i);G.revealed.add(i);c.classList.add('up');sfx.flip();
+  if(n===G.next){
+    c.classList.add('ok');setTimeout(()=>sfx.ok(n),120);G.next++;soloUI();
+    if(G.next>G.N)soloClear();
+  }else{
+    c.classList.add('bad');setTimeout(sfx.bad,120);G.lock=true;
+    if(G.sub==='challenge'){G.wrong++;if(knew){G.lives--;toast('記憶失誤 −1 ❤',900)}}
+    soloUI();
+    setTimeout(()=>{
+      if(!G)return;
+      G.revealed.forEach(p=>$('c'+p).classList.remove('up','ok','bad'));
+      G.revealed.clear();G.next=1;G.lock=false;soloUI();
+      if(G.sub==='challenge'&&G.lives<=0)soloOver();
+    },1200);
+  }
+}
+function soloOverlay(title,text,btn,fn){
+  $('ovTitle').textContent=title;$('ovText').innerHTML=text;
+  const b=$('ovBtn');b.style.display='';b.textContent=btn;b.onclick=fn;$('ovBtn2').onclick=quitGame;
+  setTimeout(()=>$('ov').classList.add('on'),700);
+}
+function soloClear(){
+  G.lock=true;sfx.win();
+  if(G.sub==='challenge'){
+    stopTimer();
+    if(G.level<3){soloOverlay(`✅ 第 ${G.level} 關完成`,`目前時間 ${fmt(G.elapsed)} 秒・翻錯 ${G.wrong} 次`,'下一關',()=>{G.level++;soloLevel()});return}
+    const b=loadBest();let rec=[];
+    if(!b.time||G.elapsed<b.time){b.time=G.elapsed;rec.push('最快通關')}
+    if(b.wrong===undefined||G.wrong<b.wrong){b.wrong=G.wrong;rec.push('最少翻錯')}
+    saveBest(b);
+    soloOverlay('🏆 挑戰通關！',`總時間 ${fmt(G.elapsed)} 秒・翻錯 ${G.wrong} 次`+(rec.length?'<br>🎉 新紀錄：'+rec.join('、'):''),'再挑戰一次',()=>startSolo('challenge'));
+  }else{
+    const b=loadBest();let nr=false;if(!b.endless||G.level>b.endless){b.endless=G.level;saveBest(b);nr=true}
+    soloOverlay(`✅ 第 ${G.level} 關完成`,nr?'🎉 新的最高關卡！':`最高紀錄：第 ${b.endless} 關`,'下一關',()=>{G.level++;soloLevel()});
+  }
+}
+function soloOver(){
+  stopTimer();G.lock=true;sfx.bad();
+  soloOverlay('💔 生命用完了',`停在第 ${G.level} 關・時間 ${fmt(G.elapsed)} 秒・翻錯 ${G.wrong} 次`,'再挑戰一次',()=>startSolo('challenge'));
+}
 
 /* ---------- 線上連線（PeerJS） ---------- */
 const PREFIX='jz-memduel-';
